@@ -30,6 +30,7 @@ export class AquariumEngine {
   private holdTimer: number | null = null;
   private pointerDownPos = { x: 0, y: 0 };
   private didHoldLure = false;
+  private pointerActiveOnCanvas = false;
   private lastRippleTs = 0;
   private onInteract?: () => void;
   private fps = 60;
@@ -64,6 +65,7 @@ export class AquariumEngine {
     this.canvas.addEventListener('pointerdown', (ev) => {
       if (ev.button !== 0) return;
       this.onInteract?.();
+      this.pointerActiveOnCanvas = true;
       this.pointerDownPos = { x: ev.clientX, y: ev.clientY };
       this.didHoldLure = false;
       this.lure.x = ev.clientX;
@@ -93,6 +95,8 @@ export class AquariumEngine {
     });
 
     const releasePointer = (ev: PointerEvent) => {
+      if (!this.pointerActiveOnCanvas) return;
+      this.pointerActiveOnCanvas = false;
       if (this.holdTimer !== null) {
         window.clearTimeout(this.holdTimer);
         this.holdTimer = null;
@@ -120,6 +124,7 @@ export class AquariumEngine {
     this.canvas.addEventListener('pointerleave', () => {
       this.mouse.active = false;
       this.lure.active = false;
+      this.pointerActiveOnCanvas = false;
     });
 
     // Double-click "敲鱼缸" glass tap shockwave & playful scatter

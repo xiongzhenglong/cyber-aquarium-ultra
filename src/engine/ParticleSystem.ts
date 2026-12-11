@@ -18,7 +18,7 @@ export interface Plankton {
   vx: number;
   vy: number;
   phase: number;
-  color: string;
+  useAccent: boolean;
 }
 
 export interface Ripple {
@@ -75,10 +75,6 @@ export class ParticleSystem {
   private syncCounts(config: AquariumConfig): void {
     const targetBubbles = Math.round(config.bubbleDensity * 65);
     const targetPlankton = Math.round(config.planktonDensity * 90);
-    const palette = resolveWaterPalette(
-      config.waterPalette,
-      config.customWaterColor
-    );
 
     while (this.bubbles.length < targetBubbles) {
       this.bubbles.push({
@@ -104,7 +100,7 @@ export class ParticleSystem {
         vx: (Math.random() - 0.5) * 10,
         vy: -4 + Math.random() * 8,
         phase: Math.random() * Math.PI * 2,
-        color: useAccent ? palette.accent : palette.secondary,
+        useAccent,
       });
     }
     if (this.plankton.length > targetPlankton) {
@@ -261,7 +257,7 @@ export class ParticleSystem {
     for (const p of this.plankton) {
       const twinkle = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(time * 2.1 + p.phase));
       ctx.globalAlpha = twinkle * Math.min(1, 0.4 + config.glowIntensity * 0.5);
-      ctx.fillStyle = p.color;
+      ctx.fillStyle = p.useAccent ? palette.accent : palette.secondary;
       if (isPixel) {
         const s = Math.max(2, Math.round(p.r * 2));
         ctx.fillRect(Math.round(p.x), Math.round(p.y), s, s);

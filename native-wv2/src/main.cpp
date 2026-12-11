@@ -533,9 +533,11 @@ static void HandleWebMessage(const wchar_t* json) {
         bool ok = SetAutostartEnabled(ParseJsonBool(json, L"enabled", false));
         wsprintfW(reply, L"{\"id\":%d,\"result\":%s}", id, ok ? L"true" : L"false");
     } else if (lstrcmpW(cmd, L"start_drag") == 0) {
-        ReleaseCapture();
-        SendMessageW(g_hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
         wsprintfW(reply, L"{\"id\":%d,\"result\":null}", id);
+        g_web->PostWebMessageAsString(reply);
+        ReleaseCapture();
+        PostMessageW(g_hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+        return;
     } else if (lstrcmpW(cmd, L"get_desktop_state") == 0) {
         wsprintfW(reply, L"{\"id\":%d,\"result\":{\"mode\":\"%s\",\"alwaysOnTop\":%s,\"clickThrough\":%s}}",
             id, g_winMode, g_alwaysOnTop ? L"true" : L"false", g_clickThrough ? L"true" : L"false");

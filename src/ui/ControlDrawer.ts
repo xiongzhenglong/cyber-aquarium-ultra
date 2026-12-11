@@ -427,7 +427,11 @@ export class ControlDrawer {
         </div>
         ${this.toggleRow('clock24h', '24 小时制', c.clock24h)}
         ${this.toggleRow('clockSeconds', '显示秒数', c.clockSeconds)}
-        ${this.toggleRow('showTelemetry', '左下角实时状态条（帧率 / 生物 / 投喂）', c.showTelemetry)}
+        ${this.toggleRow(
+          'showTelemetry',
+          isDesktopApp() ? '左下角实时状态条（CPU / 内存 / FPS）' : '左下角实时状态条（帧率 / 生物 / 投喂）',
+          c.showTelemetry
+        )}
 
         <div class="ctrl-row inline-split">
           <span>副标题信息</span>
@@ -556,6 +560,7 @@ export class ControlDrawer {
 
     const customWater = this.drawerEl.querySelector('#custom-water-color') as HTMLInputElement | null;
     customWater?.addEventListener('input', () => {
+      this.drawerEl.querySelectorAll('.palette-chip.active').forEach((el) => el.classList.remove('active'));
       this.emit({
         ...this.config,
         waterPalette: 'custom',
@@ -777,6 +782,7 @@ export class ControlDrawer {
         this.cb.onToast('已从文件恢复配置 ✓');
       };
       reader.readAsText(file);
+      jsonFile.value = '';
     });
   }
 

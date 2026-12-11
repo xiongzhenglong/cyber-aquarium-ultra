@@ -187,8 +187,10 @@ export class HudOverlay {
       this.subEl.textContent = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} · ${week}`;
     } else if (mode === 'offwork') {
       const [thStr, tmStr] = (this.config.offworkTime || '18:00').split(':');
-      const th = Number(thStr) || 18;
-      const tm = Number(tmStr) || 0;
+      const parsedH = Number(thStr);
+      const parsedM = Number(tmStr);
+      const th = Number.isFinite(parsedH) ? parsedH : 18;
+      const tm = Number.isFinite(parsedM) ? parsedM : 0;
       const target = new Date(now);
       target.setHours(th, tm, 0, 0);
       const diffSec = Math.floor((target.getTime() - now.getTime()) / 1000);

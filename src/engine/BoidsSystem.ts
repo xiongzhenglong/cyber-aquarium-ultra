@@ -285,6 +285,9 @@ export class BoidsSystem {
         if (match) {
           match.customName = cf.name;
           match.customSizeScale = cf.sizeScale;
+          const [p, s] = this.pickColors('custom', i, config);
+          match.primaryColor = p;
+          match.secondaryColor = s;
         }
       }
     }

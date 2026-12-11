@@ -415,6 +415,14 @@ export class DrawFishModal {
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     this.strokes = [];
     this.uploadedDataUrl = null;
+    const fileInput = this.root.querySelector('#fish-file-input') as HTMLInputElement | null;
+    if (fileInput) fileInput.value = '';
+    const uploadWrap = this.root.querySelector('#upload-preview-wrap') as HTMLElement | null;
+    if (uploadWrap) {
+      uploadWrap.innerHTML =
+        '<div class="upload-hint">点击选择宠物照、头像或透明 PNG 表情包</div>' +
+        '<div class="upload-sub">自动轻量化压缩（≤160px），不占存储空间</div>';
+    }
     nameInput.value = '';
     this.close();
   }

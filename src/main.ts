@@ -85,11 +85,8 @@ function bootstrap(): void {
     if (isDesktopApp()) {
       const nextMode = drawer.currentWinMode === 'fullscreen' ? 'normal' : 'fullscreen';
       await setWindowMode(nextMode);
-      drawer.syncDesktopState({
-        mode: nextMode,
-        alwaysOnTop: false,
-        clickThrough: false,
-      });
+      const st = await getDesktopState();
+      if (st) drawer.syncDesktopState(st);
       return;
     }
     if (!document.fullscreenElement) {
@@ -212,8 +209,28 @@ function bootstrap(): void {
 
   // Keyboard shortcuts
   window.addEventListener('keydown', (ev) => {
-    const tag = (ev.target as HTMLElement | null)?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    const target = ev.target as HTMLElement | null;
+    const tag = target?.tagName;
+    const inputType = tag === 'INPUT' ? (target as HTMLInputElement).type : '';
+    const isTextEntry =
+      tag === 'TEXTAREA' ||
+      tag === 'SELECT' ||
+      (tag === 'INPUT' &&
+        inputType !== 'range' &&
+        inputType !== 'checkbox' &&
+        inputType !== 'radio' &&
+        inputType !== 'button' &&
+        inputType !== 'color');
+
+    if (ev.key === 'Escape') {
+      if (drawModal.isOpen()) drawModal.close();
+      else if (drawer.opened) drawer.setOpen(false);
+      else if (pureMode) setPureMode(false);
+      else if (isDesktopApp() && drawer.currentWinMode === 'fullscreen') void toggleFullscreen();
+      return;
+    }
+
+    if (isTextEntry) return;
 
     const k = ev.key.toLowerCase();
     if (k === 's') {
@@ -238,11 +255,6 @@ function bootstrap(): void {
     } else if (ev.code === 'Space') {
       ev.preventDefault();
       engine.dropCenterFood();
-    } else if (ev.key === 'Escape') {
-      if (drawModal.isOpen()) drawModal.close();
-      else if (drawer.opened) drawer.setOpen(false);
-      else if (pureMode) setPureMode(false);
-      else if (isDesktopApp() && drawer.currentWinMode === 'fullscreen') void toggleFullscreen();
     }
   });
 }

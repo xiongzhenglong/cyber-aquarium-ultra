@@ -49,12 +49,58 @@ export class BackgroundRenderer {
     });
   }
 
-  private getDayNightTint(config: AquariumConfig): number {
-    if (!config.autoDayNight) return 1.0;
+  private mixHex(hex: string, target: string, ratio: number): string {
+    const a = hexToRgb(hex);
+    const b = hexToRgb(target);
+    const t = Math.max(0, Math.min(1, ratio));
+    const ch = (v: number) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+    return `#${ch(a.r + (b.r - a.r) * t)}${ch(a.g + (b.g - a.g) * t)}${ch(a.b + (b.b - a.b) * t)}`;
+  }
+
+  private getDayNightProfile(config: AquariumConfig): {
+    scale: number;
+    tintColor: string;
+    tintMix: number;
+    washCss: string | null;
+  } {
+    if (!config.autoDayNight) {
+      return { scale: 1.0, tintColor: '#000000', tintMix: 0, washCss: null };
+    }
     const hour = new Date().getHours();
-    if (hour >= 8 && hour < 17) return 1.18;
-    if (hour >= 17 && hour < 21) return 0.96;
-    return 0.78;
+    if (hour >= 5 && hour < 8) {
+      // Dawn: soft warm-rose & teal lift
+      return {
+        scale: 1.25,
+        tintColor: '#2a4b6e',
+        tintMix: 0.38,
+        washCss: 'rgba(255, 175, 130, 0.10)',
+      };
+    }
+    if (hour >= 8 && hour < 17) {
+      // Daylight: brighter sunlit azure-cyan
+      return {
+        scale: 1.38,
+        tintColor: '#1a6890',
+        tintMix: 0.42,
+        washCss: 'rgba(130, 230, 255, 0.11)',
+      };
+    }
+    if (hour >= 17 && hour < 20) {
+      // Dusk (sunset): warm amber-violet twilight shift
+      return {
+        scale: 1.08,
+        tintColor: '#4c2658',
+        tintMix: 0.48,
+        washCss: 'rgba(255, 145, 95, 0.12)',
+      };
+    }
+    // Night: deeper midnight abyss blue-indigo
+    return {
+      scale: 0.62,
+      tintColor: '#04081a',
+      tintMix: 0.45,
+      washCss: 'rgba(4, 8, 28, 0.22)',
+    };
   }
 
   renderBackground(
@@ -68,15 +114,26 @@ export class BackgroundRenderer {
       config.waterPalette,
       config.customWaterColor
     );
-    const dayFactor = this.getDayNightTint(config);
+    const dn = this.getDayNightProfile(config);
+    const topCol = scaleHex(this.mixHex(palette.top, dn.tintColor, dn.tintMix), dn.scale);
+    const midCol = scaleHex(this.mixHex(palette.mid, dn.tintColor, dn.tintMix * 0.85), dn.scale);
+    const botCol = scaleHex(this.mixHex(palette.bottom, dn.tintColor, dn.tintMix * 0.7), dn.scale);
 
     // 1. Deep water gradient
     const grad = ctx.createLinearGradient(0, 0, 0, height);
-    grad.addColorStop(0, scaleHex(palette.top, dayFactor));
-    grad.addColorStop(0.55, scaleHex(palette.mid, dayFactor));
-    grad.addColorStop(1, scaleHex(palette.bottom, dayFactor));
+    grad.addColorStop(0, topCol);
+    grad.addColorStop(0.55, midCol);
+    grad.addColorStop(1, botCol);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, width, height);
+
+    if (dn.washCss) {
+      const wash = ctx.createLinearGradient(0, 0, 0, height * 0.75);
+      wash.addColorStop(0, dn.washCss);
+      wash.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = wash;
+      ctx.fillRect(0, 0, width, height * 0.75);
+    }
 
     // 2. Dynamic water surface meniscus & shimmering highlight band
     this.renderWaterSurface(ctx, width, time, config, palette.accent);
@@ -131,6 +188,13 @@ export class BackgroundRenderer {
       const dim = Math.max(0, Math.min(0.7, 1 - config.brightness));
       ctx.fillStyle = `rgba(0, 2, 6, ${dim})`;
       ctx.fillRect(0, 0, width, height);
+    } else if (config.brightness > 1.01) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      const lift = Math.min(0.32, (config.brightness - 1) * 1.4);
+      ctx.fillStyle = `rgba(155, 220, 255, ${lift})`;
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
     }
   }
 
