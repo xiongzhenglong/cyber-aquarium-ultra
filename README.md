@@ -18,9 +18,9 @@
 
 ### 核心极限压缩原理
 
-1. **彻底去除 C/C++ 运行库（`/NODEFAULTLIB`）**：自定义入口 `WinMainCRTStartup`，使用 `HeapAlloc` / `HeapFree`、`Shlwapi` 与纯整型运算替代 CRT，通过 `/MERGE:.rdata=.text` 合并区段，全部本地原生控制代码 + 只读常量仅 **`14.3 KB`**（`.text` 虚大小 `0x3948`）。
+1. **彻底去除 C/C++ 运行库（`/NODEFAULTLIB`）**：自定义入口 `WinMainCRTStartup`，使用 `HeapAlloc` / `HeapFree`、`Shlwapi` 与纯整型运算替代 CRT，通过 `/MERGE:.rdata=.text` 合并区段，全部本地原生控制代码 + 只读常量仅 **`14.4 KB`**（`.text` 虚大小 `0x3970`）。
 2. **直连系统 WebView2 内核（零 `WebView2Loader`）**：移除 `WebView2LoaderStatic.lib`（省去 ~80 KB），程序启动时自动枚举 `EdgeWebView\Application` / 注册表 `EBWebView` / Edge 目录最高版本，动态加载 `EmbeddedBrowserWebView.dll` 并直接调用导出函数 `CreateWebViewEnvironmentWithOptionsInternal`。
-3. **Windows 系统级 `cabinet.dll` LZMS 压缩**：打包期（`pack_html.py`）将零依赖前端产物内联为单页 `111,507` 字节，并通过 Windows 内置 `COMPRESS_ALGORITHM_LZMS` 极限压缩至 **`34,880` 字节** 嵌入 PE 资源，运行时零第三方解压库毫秒级还原并挂载内存流加载。
+3. **Windows 系统级 `cabinet.dll` LZMS 压缩**：打包期（`pack_html.py`）将零依赖前端产物内联为单页 `113,378` 字节，并通过 Windows 内置 `COMPRESS_ALGORITHM_LZMS` 极限压缩至 **`35,276` 字节** 嵌入 PE 资源，运行时零第三方解压库毫秒级还原并挂载内存流加载。
 4. **全程零 UPX / 加壳**：纯标准 PE 结构，避免杀毒软件误报；仅链接 `KERNEL32`、`USER32`、`GDI32`、`SHELL32`、`ADVAPI32`、`ole32`、`SHLWAPI`、`Cabinet` 8 个系统原生 DLL。
 
 ---
@@ -73,4 +73,4 @@ npm run desktop:build
 构建产物位于 `release/` 目录：
 * `release/CyberAquarium-Ultra.exe`（`59,392` 字节）
 * `release/CyberAquarium-Ultra.scr`（`59,392` 字节，右键可“测试”或“安装”为 Windows 屏保）
-* `release/CyberAquarium-Offline.html`（`111,507` 字节，浏览器双击即可离线运行）
+* `release/CyberAquarium-Offline.html`（`113,378` 字节，浏览器双击即可离线运行）
