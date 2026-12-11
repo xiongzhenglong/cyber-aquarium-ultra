@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>赛博鱼缸 · 可定制屏保</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="drag-strip" data-tauri-drag-region title="按住拖动悬浮窗口"></div>
+      <canvas id="aquarium-canvas"></canvas>
+      <div id="crt-overlay" aria-hidden="true"></div>
+      <div id="hud-overlay"></div>
+      <div id="quick-bar"></div>
+      <aside id="control-drawer" aria-label="鱼缸定制面板"></aside>
+      <div id="draw-modal" class="modal-backdrop" hidden></div>
+      <div id="toast-container" aria-live="polite"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

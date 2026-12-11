@@ -1,0 +1,5 @@
+#include <windows.h>
+
+101 ICON "..\\assets\\icon.ico"
+102 RCDATA "build\\app_html.bin"
+1 24 "app.manifest"
