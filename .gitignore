@@ -2,5 +2,7 @@ node_modules/
 dist/
 release/
 native-wv2/build/
+native-wv2/__pycache__/
+__pycache__/
 .DS_Store
 *.log

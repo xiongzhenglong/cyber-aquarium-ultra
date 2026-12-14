@@ -40,12 +40,20 @@ if errorlevel 1 exit /b 1
 rc /nologo /fo build\resource.res resource.rc
 if errorlevel 1 exit /b 1
 
-cl /nologo /std:c++17 /O1 /Os /GS- /GR- /EHs-c- /Zc:threadSafeInit- /D_HAS_EXCEPTIONS=0 ^
+cl /nologo /c /std:c++17 /O1 /Os /GS- /GR- /EHs-c- /Zc:threadSafeInit- /D_HAS_EXCEPTIONS=0 ^
    /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX /utf-8 /W3 ^
-   /Fobuild\ /Febuild\CyberAquarium-Ultra.exe ^
-   src\main.cpp build\resource.res ^
-   /link /NODEFAULTLIB /ENTRY:WinMainCRTStartup /OPT:REF /OPT:ICF /MERGE:.rdata=.text /DEBUG:NONE /SUBSYSTEM:WINDOWS ^
-   kernel32.lib user32.lib gdi32.lib shell32.lib advapi32.lib ole32.lib shlwapi.lib cabinet.lib
+   /Fobuild\crt_stubs.obj src\crt_stubs.cpp
+if errorlevel 1 exit /b 1
+
+cl /nologo /c /std:c++17 /O1 /Os /GL /Gw /Gy /GS- /GR- /EHs-c- /Zc:threadSafeInit- /D_HAS_EXCEPTIONS=0 ^
+   /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX /utf-8 /W3 ^
+   /Fobuild\main.obj src\main.cpp
+if errorlevel 1 exit /b 1
+
+link /nologo /LTCG /NODEFAULTLIB /ENTRY:WinMainCRTStartup /OPT:REF /OPT:ICF=10 /MERGE:.rdata=.text /DEBUG:NONE /SUBSYSTEM:WINDOWS ^
+   /OUT:build\CyberAquarium-Ultra.exe ^
+   build\main.obj build\crt_stubs.obj build\resource.res ^
+   kernel32.lib user32.lib gdi32.lib shell32.lib advapi32.lib ole32.lib cabinet.lib
 if errorlevel 1 exit /b 1
 
 copy /Y build\CyberAquarium-Ultra.exe ..\release\CyberAquarium-Ultra.exe >nul

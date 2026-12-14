@@ -12,6 +12,7 @@ export interface DesktopWindowState {
   alwaysOnTop: boolean;
   clickThrough: boolean;
   audioReactive?: boolean;
+  saved?: boolean;
 }
 
 interface TauriGlobal {

@@ -2,15 +2,17 @@
 
 # 赛博鱼缸 Ultra · Cyber Aquarium Ultra
 
-**不用换水 · 永不翻肚 · 仅 `58.0 KB` 的 Windows 原生桌面赛博鱼缸 & `.scr` 屏幕保护程序**
+**不用换水 · 永不翻肚 · 仅 `69.0 KB` 的 Windows 原生桌面赛博鱼缸 & `.scr` 屏幕保护程序**
 
-![Version](https://img.shields.io/badge/Release-v1.0.1-4deeea?style=flat-square)
-![Binary Size](https://img.shields.io/badge/Windows%20.exe%20%2F%20.scr-58.0%20KB%20(59%2C392%20B)-00f5d4?style=flat-square)
+![Version](https://img.shields.io/badge/Release-v2.0.0-4deeea?style=flat-square)
+![Binary Size](https://img.shields.io/badge/Windows%20.exe%20%2F%20.scr-69.0%20KB%20(70%2C656%20B)-00f5d4?style=flat-square)
 ![Zero Deps](https://img.shields.io/badge/Frontend%20Runtime-0%20Dependencies-72efdd?style=flat-square)
 ![No UPX](https://img.shields.io/badge/Packer-No%20UPX%20%2F%20Pure%20PE-a5b4fc?style=flat-square)
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20%26%20Web-38bdf8?style=flat-square)
 
-[**立即下载最新版 (`v1.0.1`)**](https://github.com/xiongzhenglong/cyber-aquarium-ultra/releases/tag/v1.0.1) · [**核心功能全景**](#-完整功能全景) · [**为什么只有 58 KB**](#-为什么只有-580-kb体积对比与-pe-实测) · [**核心源码拆解**](#-核心源码拆解) · [**本地构建指南**](#-本地开发与一键构建)
+[**立即下载最新版 (`v2.0.0 · 69.0 KB`)**](https://github.com/xiongzhenglong/cyber-aquarium-ultra/releases/latest) · [**核心功能全景**](#-完整功能全景) · [**本地构建指南**](#-本地开发与一键构建)
+
+> **v2.0.0 更新亮点**：新增 **水墨锦鲤** 主题、**任务栏全透明底部游鱼**（不挡办公与点击，支持鼠标划过隔空投喂）、**一键桌面动态壁纸**（全屏自动休眠）、**本机系统音频律动**（免麦克风）、**记忆上次窗口与偏好设置**（重开零闪烁恢复），单文件依旧压缩至 `69.0 KB (70,656 B)`。
 
 <br/>
 

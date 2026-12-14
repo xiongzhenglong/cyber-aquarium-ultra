@@ -174,12 +174,15 @@ function bootstrap(): void {
       if (st) {
         engine.setTransparentMode(st.mode === 'taskbar');
         engine.setFloatingDragEnabled(st.mode === 'floating');
-        drawer.syncDesktopState(st);
+        if (!st.saved && config.audioReactive) {
+          void setAudioReactive(true).then((ok) => {
+            drawer.syncDesktopState({ ...st, audioReactive: ok });
+          });
+        } else {
+          drawer.syncDesktopState(st);
+        }
       }
     });
-    if (config.audioReactive) {
-      void setAudioReactive(true);
-    }
     const pollStats = async () => {
       const sys = await getSystemStats();
       if (sys) {
