@@ -1,4 +1,4 @@
-export type ThemeId = 'deep-sea' | 'pixel' | 'cyber-neon';
+export type ThemeId = 'deep-sea' | 'pixel' | 'cyber-neon' | 'ink-koi';
 
 export type WaterPaletteId =
   | 'deep-ocean'
@@ -7,12 +7,14 @@ export type WaterPaletteId =
   | 'emerald-abyss'
   | 'obsidian-black'
   | 'cyber-indigo'
+  | 'ink-paper'
+  | 'ink-night'
   | 'custom';
 
 export type TerrainType = 'sand' | 'reef' | 'grid' | 'none';
 export type SubtitleMode = 'date' | 'offwork' | 'pomodoro' | 'breathing' | 'motto' | 'none';
 export type AudioScene = 'deep-bubbles' | 'rain-surface' | 'ethereal-tide';
-export type SignStyle = 'neon' | 'pixel' | 'minimal';
+export type SignStyle = 'neon' | 'pixel' | 'minimal' | 'ink';
 export type SignPosition = 'bottom-center' | 'bottom-left' | 'bottom-right';
 export type ClockPosition = 'top-left' | 'center' | 'top-center';
 export type FishColorMode = 'theme' | 'rainbow' | 'mono';
@@ -87,6 +89,7 @@ export interface AquariumConfig {
   audioEnabled: boolean;
   audioScene: AudioScene;
   audioVolume: number; // 0 - 1
+  audioReactive: boolean;
   hardwareLink: boolean;
 }
 
@@ -95,6 +98,24 @@ export interface PresetSlot {
   name: string;
   savedAt: number;
   config: AquariumConfig;
+}
+
+export interface AudioSpectrumState {
+  active: boolean;
+  bands: number[];      // 16 normalized bands (0..1)
+  peaks: number[];      // 16 falling peak-hold values (0..1)
+  bass: number;         // 0..1 (bands 0..2)
+  mid: number;          // 0..1 (bands 3..9)
+  treble: number;       // 0..1 (bands 10..15)
+  kick: number;         // 0..1 decaying beat shock
+  overall: number;      // 0..1
+  coherence: number;    // 0..1: 0 = silent unordered chaos, 1 = music-entrained order
+  beatPhase: number;    // monotonically increasing radians
+  beatPeriod: number;   // estimated seconds per beat, clamped 0.34..0.95
+  beatWave: number;     // 0.5 + 0.5 * Math.cos(beatPhase)
+  barPhase: number;     // beatPhase * 0.25 (4-beat musical phrase cycle)
+  energy: number;       // heavily smoothed 0..1 musical intensity
+  melodyWave: number[]; // 16 spatially & temporally smoothed WMP Ocean Mist values (0..1)
 }
 
 export interface WaterPalette {

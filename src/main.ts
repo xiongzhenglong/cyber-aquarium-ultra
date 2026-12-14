@@ -11,6 +11,7 @@ import {
   getDesktopState,
   getSystemStats,
   isDesktopApp,
+  setAudioReactive,
   setWindowMode,
   startWindowDrag,
   type DesktopWindowState,
@@ -56,6 +57,9 @@ function bootstrap(): void {
     },
     () => {
       audio.playEatChime();
+    },
+    () => {
+      if (isDesktopApp()) void startWindowDrag();
     }
   );
   const hud = new HudOverlay(hudEl, config, () => ({
@@ -128,18 +132,35 @@ function bootstrap(): void {
     showToast(`「${newFish.name || '小鱼'}」已游入鱼缸 ✨`);
   });
 
-  // Expose tray hooks for native tray menu & window state sync
-  (window as unknown as {
+  // Expose tray hooks for native tray menu, window state sync, eco auto-pause & audio pulse
+  const winAny = window as unknown as {
     __openCyberDrawer?: () => void;
     __syncDesktopState?: (st: DesktopWindowState) => void;
-  }).__openCyberDrawer = () => {
+    __setHostPaused?: (paused: boolean) => void;
+    __onAudioLevel?: (level: number) => void;
+    __onAudioFft?: (bands: number[]) => void;
+    __onNativeCursor?: (x: number, y: number, click: number) => void;
+  };
+  winAny.__openCyberDrawer = () => {
     if (pureMode) setPureMode(false);
     drawer.setOpen(true);
   };
-  (window as unknown as {
-    __syncDesktopState?: (st: DesktopWindowState) => void;
-  }).__syncDesktopState = (st) => {
+  winAny.__syncDesktopState = (st) => {
+    engine.setTransparentMode(st.mode === 'taskbar');
+    engine.setFloatingDragEnabled(st.mode === 'floating');
     drawer.syncDesktopState(st);
+  };
+  winAny.__setHostPaused = (paused) => {
+    engine.setHostPaused(Boolean(paused));
+  };
+  winAny.__onAudioLevel = (level) => {
+    engine.setAudioLevel(Number(level) || 0);
+  };
+  winAny.__onAudioFft = (bands) => {
+    if (Array.isArray(bands)) engine.setAudioFft(bands);
+  };
+  winAny.__onNativeCursor = (x, y, click) => {
+    engine.handleNativeCursor(Number(x), Number(y), Number(click) || 0);
   };
 
   // Initial sync
@@ -150,8 +171,15 @@ function bootstrap(): void {
   // Desktop mode: hardware telemetry polling + initial state + Windows .scr launch modes
   if (isDesktopApp()) {
     void getDesktopState().then((st) => {
-      if (st) drawer.syncDesktopState(st);
+      if (st) {
+        engine.setTransparentMode(st.mode === 'taskbar');
+        engine.setFloatingDragEnabled(st.mode === 'floating');
+        drawer.syncDesktopState(st);
+      }
     });
+    if (config.audioReactive) {
+      void setAudioReactive(true);
+    }
     const pollStats = async () => {
       const sys = await getSystemStats();
       if (sys) {
@@ -188,24 +216,60 @@ function bootstrap(): void {
     }
   }
 
-  // Auto-hide quick bar after 3s of mouse inactivity
-  const bumpIdle = () => {
-    if (pureMode) return;
-    quickBarEl.classList.remove('idle-hidden');
+  // Smart top-edge wake for quick-bar + immediate hide on canvas click so interaction stays unobstructed
+  let isOverQuickBar = false;
+  const hideQuickBarNow = () => {
+    if (idleTimer !== null) {
+      window.clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+    if (!drawer.opened && !drawModal.isOpen()) {
+      quickBarEl.classList.add('idle-hidden');
+    }
+  };
+  const scheduleQuickBarHide = (ms: number) => {
     if (idleTimer !== null) window.clearTimeout(idleTimer);
     idleTimer = window.setTimeout(() => {
-      if (!drawer.opened && !drawModal.isOpen()) {
+      if (!isOverQuickBar && !drawer.opened && !drawModal.isOpen()) {
         quickBarEl.classList.add('idle-hidden');
       }
-    }, 3000);
+    }, ms);
+  };
+  const showQuickBar = (hideDelayMs = 1400) => {
+    if (pureMode || drawer.opened || drawModal.isOpen() || drawer.currentWinMode === 'taskbar') return;
+    quickBarEl.classList.remove('idle-hidden');
+    if (!isOverQuickBar) scheduleQuickBarHide(hideDelayMs);
   };
 
-  window.addEventListener('pointermove', bumpIdle);
-  window.addEventListener('pointerdown', () => {
-    audio.unlock();
-    bumpIdle();
+  quickBarEl.addEventListener('pointerenter', () => {
+    isOverQuickBar = true;
+    if (idleTimer !== null) {
+      window.clearTimeout(idleTimer);
+      idleTimer = null;
+    }
   });
-  bumpIdle();
+  quickBarEl.addEventListener('pointerleave', () => {
+    isOverQuickBar = false;
+    scheduleQuickBarHide(850);
+  });
+  window.addEventListener('pointermove', (ev) => {
+    if (pureMode || drawer.opened || drawModal.isOpen() || drawer.currentWinMode === 'taskbar') return;
+    const hotY = drawer.currentWinMode === 'floating' ? 64 : 72;
+    if (ev.clientY <= hotY || isOverQuickBar) {
+      showQuickBar(1400);
+    } else if (!quickBarEl.classList.contains('idle-hidden')) {
+      scheduleQuickBarHide(650);
+    }
+  });
+  canvas.addEventListener('pointerdown', () => {
+    audio.unlock();
+    hideQuickBarNow();
+  });
+  showQuickBar(2400);
+
+  // Prevent accidental file drops from navigating WebView2 away from the aquarium
+  window.addEventListener('dragover', (ev) => ev.preventDefault());
+  window.addEventListener('drop', (ev) => ev.preventDefault());
 
   // Keyboard shortcuts
   window.addEventListener('keydown', (ev) => {

@@ -1,4 +1,4 @@
-import type { AquariumConfig } from '../types';
+import type { AquariumConfig, AudioSpectrumState } from '../types';
 import { resolveWaterPalette } from '../config/themes';
 import type { LureState, ParticleSystem } from './ParticleSystem';
 
@@ -27,6 +27,8 @@ export interface FishEntity {
   maxSpeed: number;
   size: number;
   phase: number;
+  swimPhase: number;
+  orderIndex: number;
   primaryColor: string;
   secondaryColor: string;
   trail: Array<{ x: number; y: number }>;
@@ -82,6 +84,14 @@ export class BoidsSystem {
   resize(width: number, height: number): void {
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
+    const minY = this.height < 220 ? 14 : 40;
+    const maxY = Math.max(minY + 12, this.height - (this.height < 220 ? 14 : 45));
+    for (const e of this.entities) {
+      if (e.x > this.width) e.x = Math.random() * this.width;
+      if (e.y < minY || e.y > maxY) {
+        e.y = minY + Math.random() * (maxY - minY);
+      }
+    }
   }
 
   private pickColors(
@@ -99,6 +109,16 @@ export class BoidsSystem {
     }
     if (config.fishColorMode === 'mono') {
       return [palette.accent, '#ffffff'];
+    }
+
+    if (config.theme === 'ink-koi') {
+      if (kind === 'koi') {
+        return index % 2 === 0 ? ['#d63826', '#242a2e'] : ['#e06324', '#1d2226'];
+      }
+      if (kind === 'jellyfish') return ['#5b8a82', '#d63826'];
+      if (kind === 'tetra') return ['#344047', '#6c7c82'];
+      if (kind === 'tropical') return ['#d97706', '#242a2e'];
+      return ['#475569', '#94a3b8'];
     }
 
     if (config.theme === 'cyber-neon') {
@@ -198,9 +218,11 @@ export class BoidsSystem {
     }
 
     const x = Math.random() * Math.max(200, this.width);
+    const padTop = this.height < 220 ? 16 : 60;
+    const padBot = this.height < 220 ? 16 : 90;
     const y = isCrab
-      ? this.height - 26
-      : 60 + Math.random() * Math.max(120, this.height - 150);
+      ? this.height - (this.height < 220 ? 12 : 26)
+      : padTop + Math.random() * Math.max(24, this.height - padTop - padBot);
 
     const spine =
       kind === 'koi'
@@ -210,6 +232,7 @@ export class BoidsSystem {
           : undefined;
 
     const tentacles = isJelly ? this.buildTentacles(x, y, 5, 7) : undefined;
+    const initPhase = Math.random() * Math.PI * 2;
 
     return {
       id: custom ? custom.id : `${kind}_${this.idCounter++}`,
@@ -221,7 +244,9 @@ export class BoidsSystem {
       depth,
       maxSpeed,
       size: baseSize,
-      phase: Math.random() * Math.PI * 2,
+      phase: initPhase,
+      swimPhase: initPhase,
+      orderIndex: index,
       primaryColor,
       secondaryColor,
       trail: [],
@@ -256,6 +281,7 @@ export class BoidsSystem {
       let idx = 0;
       for (const e of this.entities) {
         if (e.kind === kind) {
+          e.orderIndex = idx;
           const [p, s] = this.pickColors(kind, idx++, config);
           e.primaryColor = p;
           e.secondaryColor = s;
@@ -283,6 +309,7 @@ export class BoidsSystem {
       } else {
         const match = this.entities.find((e) => e.id === cf.id);
         if (match) {
+          match.orderIndex = i;
           match.customName = cf.name;
           match.customSizeScale = cf.sizeScale;
           const [p, s] = this.pickColors('custom', i, config);
@@ -323,13 +350,18 @@ export class BoidsSystem {
     config: AquariumConfig,
     particles: ParticleSystem,
     mouse: { x: number; y: number; active: boolean },
-    lure: LureState
+    lure: LureState,
+    audio?: AudioSpectrumState
   ): void {
-    const speedScale = config.fishSpeed;
+    const c = audio?.active ? audio.coherence : 0;
+    const energy = audio?.active ? audio.energy : 0;
+    const speedScale = config.fishSpeed * (1 + c * energy * 0.14);
+    const barPhase = audio ? audio.barPhase : 0;
     const tetras = this.entities.filter((e) => e.kind === 'tetra');
-    const marginX = 70;
-    const marginTop = 58;
-    const marginBottom = 75;
+    const compact = this.height < 220;
+    const marginX = compact ? 32 : 70;
+    const marginTop = compact ? 14 : 58;
+    const marginBottom = compact ? 14 : 75;
 
     for (const e of this.entities) {
       if (e.eatGlow > 0) e.eatGlow = Math.max(0, e.eatGlow - dt * 1.4);
@@ -341,14 +373,14 @@ export class BoidsSystem {
       }
 
       if (e.kind === 'jellyfish') {
-        this.updateJellyfish(e, dt, time, speedScale, marginX, marginTop, marginBottom);
+        this.updateJellyfish(e, dt, speedScale, marginX, marginTop, marginBottom, audio);
         continue;
       }
 
       let ax = 0;
       let ay = 0;
 
-      // Flocking for tetras
+      // Flocking for tetras (widens view & tightens alignment/cohesion during music)
       if (e.kind === 'tetra' && tetras.length > 1) {
         let sepX = 0;
         let sepY = 0;
@@ -357,13 +389,15 @@ export class BoidsSystem {
         let cohX = 0;
         let cohY = 0;
         let neighbors = 0;
+        const viewR = 85 + c * 175;
+        const viewR2 = viewR * viewR;
 
         for (const other of tetras) {
           if (other === e) continue;
           const dx = other.x - e.x;
           const dy = other.y - e.y;
           const d2 = dx * dx + dy * dy;
-          if (d2 < 85 * 85 && d2 > 0.001) {
+          if (d2 < viewR2 && d2 > 0.001) {
             const d = Math.sqrt(d2);
             neighbors++;
             aliX += other.vx;
@@ -382,14 +416,14 @@ export class BoidsSystem {
           aliY /= neighbors;
           cohX = cohX / neighbors - e.x;
           cohY = cohY / neighbors - e.y;
-          ax += sepX * 2.2 + (aliX - e.vx) * 0.9 + cohX * 0.55;
-          ay += sepY * 2.2 + (aliY - e.vy) * 0.9 + cohY * 0.55;
+          ax += sepX * 2.2 + (aliX - e.vx) * (0.9 + c * 1.5) + cohX * (0.55 + c * 0.65);
+          ay += sepY * 2.2 + (aliY - e.vy) * (0.9 + c * 1.5) + cohY * (0.55 + c * 0.65);
         }
       } else {
-        const wanderY = Math.sin(time * 0.65 + e.phase) * 18;
+        const wanderY = Math.sin(time * 0.65 + e.phase) * 18 * (1 - c * 0.8);
         ay += wanderY;
         const signX = e.vx >= 0 ? 1 : -1;
-        ax += signX * 14;
+        ax += signX * 14 * (1 - c);
       }
 
       // Luminous Lure Orb orbital swirling when user holds pointer
@@ -441,13 +475,78 @@ export class BoidsSystem {
         }
       }
 
+      // Chaos -> Order synchronized ribbon / elliptical procession when music plays
+      if (c > 0.02 && !lure.active && !nearestFood && e.startleTimer <= 0) {
+        if (e.kind === 'tetra') {
+          let fx = 0;
+          let fy = 0;
+          if (compact) {
+            const flowDir = Math.cos(barPhase * 0.25) >= 0 ? 1 : -1;
+            const targetY =
+              this.height * (0.5 + 0.2 * Math.sin(barPhase + (e.x / Math.max(1, this.width)) * Math.PI * 1.2));
+            fx = flowDir * 42 * c;
+            fy = (targetY - e.y) * 1.2 * c;
+          } else {
+            const guideX = this.width * (0.5 + 0.34 * Math.sin(barPhase * 0.55));
+            const guideY = this.height * (0.46 + 0.18 * Math.sin(barPhase * 1.1));
+            const tangentX = this.width * 0.34 * 0.55 * Math.cos(barPhase * 0.55);
+            const tangentY = this.height * 0.18 * 1.1 * Math.cos(barPhase * 1.1);
+            const tMag = Math.hypot(tangentX, tangentY) || 1;
+            fx = ((guideX - e.x) * 0.35 + (tangentX / tMag) * 48) * c;
+            fy = ((guideY - e.y) * 0.45 + (tangentY / tMag) * 48) * c;
+          }
+          const fMag = Math.hypot(fx, fy);
+          if (fMag > 65) {
+            fx = (fx / fMag) * 65;
+            fy = (fy / fMag) * 65;
+          }
+          ax += fx;
+          ay += fy;
+        } else if (e.kind === 'koi' || e.kind === 'tropical' || e.kind === 'custom') {
+          let fx = 0;
+          let fy = 0;
+          if (compact) {
+            const usableH = Math.max(12, this.height - marginTop - marginBottom);
+            const laneY = marginTop + (((e.orderIndex % 3) + 0.5) / 3) * usableH;
+            fx = 28 * c;
+            fy = (laneY - e.y) * 1.0 * c;
+          } else {
+            const laneScale = 0.78 + (e.orderIndex % 3) * 0.14;
+            const cx = this.width * 0.5;
+            const cy = this.height * 0.52;
+            const rx = Math.max(60, this.width * 0.35 * laneScale);
+            const ry = Math.max(40, this.height * 0.27 * laneScale);
+            const nx = (e.x - cx) / rx;
+            const ny = (e.y - cy) / ry;
+            const nr = Math.hypot(nx, ny) || 1;
+            const rawTx = (-ny / nr) * rx;
+            const rawTy = (nx / nr) * ry;
+            const tMag = Math.hypot(rawTx, rawTy) || 1;
+            const tx = rawTx / tMag;
+            const ty = rawTy / tMag;
+            const radialErr = 1 - nr;
+            fx = (tx * 34 + (nx / nr) * radialErr * 28) * c;
+            fy = (ty * 34 + (ny / nr) * radialErr * 28) * c;
+          }
+          const maxF = 38 * c;
+          const fMag = Math.hypot(fx, fy);
+          if (fMag > maxF && fMag > 0.001) {
+            fx = (fx / fMag) * maxF;
+            fy = (fy / fMag) * maxF;
+          }
+          ax += fx;
+          ay += fy;
+        }
+      }
+
       // Mouse ripple gentle avoidance (disabled while luring)
       if (!lure.active && config.mouseRipple && mouse.active) {
         const dx = e.x - mouse.x;
         const dy = e.y - mouse.y;
         const d = Math.hypot(dx, dy);
-        if (d < 105 && d > 1) {
-          const push = ((105 - d) / 105) * 200;
+        const avoidR = compact ? 68 : 105;
+        if (d < avoidR && d > 1) {
+          const push = ((avoidR - d) / avoidR) * 200;
           ax += (dx / d) * push;
           ay += (dy / d) * push;
         }
@@ -485,17 +584,18 @@ export class BoidsSystem {
       e.x += e.vx * dt;
       e.y += e.vy * dt;
 
-      // Update Spine IK chain with follow-the-leader distance + tail wave
+      // Update Spine IK chain with monotonic rhythm-entrained tail wave
       if (e.spine && e.spine.length > 0) {
-        this.updateSpineIK(e, time, config);
+        this.updateSpineIK(e, dt, config, audio);
       }
 
-      // Trail tracking
-      if (config.fishTrail && e.kind !== 'tetra') {
+      // Trail tracking (illuminates tetras smoothly during ordered music)
+      const showTrail = config.fishTrail && (e.kind !== 'tetra' || c > 0.25);
+      if (showTrail) {
         const last = e.trail[0];
         if (!last || Math.hypot(e.x - last.x, e.y - last.y) > 6) {
           e.trail.unshift({ x: e.x, y: e.y });
-          if (e.trail.length > 14) e.trail.pop();
+          if (e.trail.length > (e.kind === 'tetra' ? 9 : 14)) e.trail.pop();
         }
       } else if (e.trail.length > 0) {
         e.trail.length = 0;
@@ -507,8 +607,9 @@ export class BoidsSystem {
 
   private updateSpineIK(
     e: FishEntity,
-    time: number,
-    config: AquariumConfig
+    dt: number,
+    config: AquariumConfig,
+    audio?: AudioSpectrumState
   ): void {
     const spine = e.spine!;
     const segScale = config.fishSize * e.depth;
@@ -520,7 +621,11 @@ export class BoidsSystem {
     spine[0].angle = headAngle;
     spine[0].len = baseLen;
 
-    const swimFreq = (e.kind === 'koi' ? 5.6 : 7.2) * config.fishSpeed;
+    const baseFreq = (e.kind === 'koi' ? 5.2 : 6.8) * config.fishSpeed;
+    const c = audio?.active ? audio.coherence : 0;
+    const beatOmega = audio ? (Math.PI * 2) / Math.max(0.34, audio.beatPeriod) : baseFreq;
+    const target = (audio ? audio.beatPhase : 0) - e.orderIndex * 0.45;
+    e.swimPhase += (baseFreq * (1 - c * 0.45) + beatOmega * c * 0.45 + c * 1.3 * Math.sin(target - e.swimPhase)) * dt;
 
     for (let i = 1; i < spine.length; i++) {
       const prev = spine[i - 1];
@@ -532,9 +637,9 @@ export class BoidsSystem {
       const ang = Math.atan2(dy, dx);
       curr.angle = ang;
 
-      // Lateral undulation wave propagating head -> tail
+      // Lateral undulation wave propagating head -> tail (strictly monotonic swimPhase)
       const waveAmp = (i / spine.length) * (e.size * 0.042 * segScale);
-      const wave = Math.sin(time * swimFreq - i * 0.72 + e.phase) * waveAmp;
+      const wave = Math.sin(e.swimPhase - i * 0.72) * waveAmp;
       const perpX = -Math.sin(ang);
       const perpY = Math.cos(ang);
 
@@ -546,15 +651,20 @@ export class BoidsSystem {
   private updateJellyfish(
     e: FishEntity,
     dt: number,
-    time: number,
     speedScale: number,
     marginX: number,
     marginTop: number,
-    marginBottom: number
+    marginBottom: number,
+    audio?: AudioSpectrumState
   ): void {
-    const pulse = Math.max(0, Math.sin(time * 1.9 + e.phase));
-    const lift = -24 * pulse + 9;
-    e.vx += Math.sin(time * 0.5 + e.phase) * 10 * dt;
+    const c = audio?.active ? audio.coherence : 0;
+    const musicHalfOmega = audio ? Math.PI / Math.max(0.34, audio.beatPeriod) : 1.85;
+    const target = (audio ? audio.beatPhase * 0.5 : 0) - e.orderIndex * 0.5;
+    e.swimPhase += (1.85 * (1 - c) + musicHalfOmega * c + c * 2.5 * Math.sin(target - e.swimPhase)) * dt;
+
+    const pulse = Math.max(0, Math.sin(e.swimPhase));
+    const lift = -23 * pulse + 9;
+    e.vx += Math.sin(e.swimPhase * 0.35 + e.phase) * 10 * dt;
     e.vy += (lift - e.vy) * 1.8 * dt;
 
     if (e.x < marginX) e.vx += 24 * dt;
@@ -566,9 +676,9 @@ export class BoidsSystem {
     e.x += e.vx * dt * speedScale;
     e.y += e.vy * dt * speedScale;
 
-    // Physically trailing tentacle chains
+    // Physically trailing tentacle chains synced with bell propulsion
     if (e.tentacles) {
-      const bellW = e.size * e.depth * (0.9 + Math.sin(time * 2.3 + e.phase) * 0.1);
+      const bellW = e.size * e.depth * (0.9 + Math.sin(e.swimPhase) * 0.1);
       const segLen = Math.max(4.5, e.size * 0.22 * e.depth);
       const count = e.tentacles.length;
       for (let s = 0; s < count; s++) {
@@ -579,9 +689,8 @@ export class BoidsSystem {
         for (let n = 1; n < strand.length; n++) {
           const prev = strand[n - 1];
           const curr = strand[n];
-          // Buoyant drift + gentle water sway
           curr.y += 16 * dt;
-          curr.x += Math.sin(time * 2.6 + e.phase + n * 0.65 + s) * 14 * dt;
+          curr.x += Math.sin(e.swimPhase * 1.15 + n * 0.65 + s) * 14 * dt;
           const dx = curr.x - prev.x;
           const dy = curr.y - prev.y;
           const dist = Math.hypot(dx, dy) || 1;
@@ -593,7 +702,7 @@ export class BoidsSystem {
   }
 
   private updateCrab(e: FishEntity, dt: number, speedScale: number): void {
-    e.y = this.height - 20;
+    e.y = this.height - (this.height < 220 ? 10 : 20);
     if ((e.crabPause ?? 0) > 0) {
       e.crabPause = (e.crabPause ?? 0) - dt;
       e.vx = 0;

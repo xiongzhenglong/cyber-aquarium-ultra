@@ -1,4 +1,4 @@
-import type { AquariumConfig } from '../types';
+import type { AquariumConfig, AudioSpectrumState } from '../types';
 import { BackgroundRenderer } from './BackgroundRenderer';
 import { BoidsSystem } from './BoidsSystem';
 import { CreatureRenderer } from './CreatureRenderer';
@@ -25,6 +25,32 @@ export class AquariumEngine {
   private lastTs = 0;
   private elapsed = 0;
   private paused = false;
+  private hostPaused = false;
+  private transparentMode = false;
+  private rawBands: number[] = new Array(16).fill(0);
+  private agcEnv = 0.25;
+  private slowBass = 0;
+  private kickCooldown = 0;
+  private lastBeatTs = 0;
+  private beatPhaseNudge = 0;
+  private beatCounter = 0;
+  private audioState: AudioSpectrumState = {
+    active: false,
+    bands: new Array(16).fill(0),
+    peaks: new Array(16).fill(0),
+    bass: 0,
+    mid: 0,
+    treble: 0,
+    kick: 0,
+    overall: 0,
+    coherence: 0,
+    beatPhase: 0,
+    beatPeriod: 0.5,
+    beatWave: 0.5,
+    barPhase: 0,
+    energy: 0,
+    melodyWave: new Array(16).fill(0),
+  };
   private mouse = { x: 0, y: 0, active: false };
   private lure: LureState = { x: 0, y: 0, active: false, intensity: 0 };
   private holdTimer: number | null = null;
@@ -33,6 +59,9 @@ export class AquariumEngine {
   private pointerActiveOnCanvas = false;
   private lastRippleTs = 0;
   private onInteract?: () => void;
+  private onDragWindow?: () => void;
+  private floatingDragEnabled = false;
+  private didStartDrag = false;
   private fps = 60;
   private frameCounter = 0;
   private fpsWindowStart = 0;
@@ -43,14 +72,16 @@ export class AquariumEngine {
     canvas: HTMLCanvasElement,
     initialConfig: AquariumConfig,
     onInteract?: () => void,
-    onFishEat?: () => void
+    onFishEat?: () => void,
+    onDragWindow?: () => void
   ) {
     this.canvas = canvas;
-    const ctx = canvas.getContext('2d', { alpha: false });
+    const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) throw new Error('Canvas 2D not supported');
     this.ctx = ctx;
     this.config = initialConfig;
     this.onInteract = onInteract;
+    this.onDragWindow = onDragWindow;
     this.boids = new BoidsSystem(onFishEat);
 
     this.resize();
@@ -68,6 +99,7 @@ export class AquariumEngine {
       this.pointerActiveOnCanvas = true;
       this.pointerDownPos = { x: ev.clientX, y: ev.clientY };
       this.didHoldLure = false;
+      this.didStartDrag = false;
       this.lure.x = ev.clientX;
       this.lure.y = ev.clientY;
 
@@ -82,6 +114,22 @@ export class AquariumEngine {
       this.mouse.x = ev.clientX;
       this.mouse.y = ev.clientY;
       this.mouse.active = true;
+      if (this.pointerActiveOnCanvas && this.floatingDragEnabled && !this.lure.active && !this.didStartDrag) {
+        const dragDist = Math.hypot(
+          ev.clientX - this.pointerDownPos.x,
+          ev.clientY - this.pointerDownPos.y
+        );
+        if (dragDist >= 6) {
+          this.didStartDrag = true;
+          this.pointerActiveOnCanvas = false;
+          if (this.holdTimer !== null) {
+            window.clearTimeout(this.holdTimer);
+            this.holdTimer = null;
+          }
+          this.onDragWindow?.();
+          return;
+        }
+      }
       if (this.lure.active) {
         this.lure.x = ev.clientX;
         this.lure.y = ev.clientY;
@@ -146,18 +194,60 @@ export class AquariumEngine {
   };
 
   resize(): void {
-    this.width = Math.max(320, window.innerWidth);
-    this.height = Math.max(240, window.innerHeight);
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    const nextW = Math.max(240, window.innerWidth);
+    const nextH = Math.max(80, window.innerHeight);
+    const nextDpr = Math.min(2, window.devicePixelRatio || 1);
+    const targetW = Math.floor(nextW * nextDpr);
+    const targetH = Math.floor(nextH * nextDpr);
+    if (
+      this.canvas.width === targetW &&
+      this.canvas.height === targetH &&
+      this.width === nextW &&
+      this.height === nextH &&
+      this.dpr === nextDpr
+    ) {
+      return;
+    }
 
-    this.canvas.width = Math.floor(this.width * this.dpr);
-    this.canvas.height = Math.floor(this.height * this.dpr);
+    this.width = nextW;
+    this.height = nextH;
+    this.dpr = nextDpr;
+
+    this.canvas.width = targetW;
+    this.canvas.height = targetH;
     this.canvas.style.width = `${this.width}px`;
     this.canvas.style.height = `${this.height}px`;
 
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.boids.resize(this.width, this.height);
     this.particles.resize(this.width, this.height);
+    if (this.lastTs > 0) {
+      this.renderFrame();
+    }
+  }
+
+  private renderFrame(): void {
+    const st = this.audioState;
+    this.ctx.imageSmoothingEnabled = this.config.theme !== 'pixel';
+    this.bg.renderBackground(
+      this.ctx,
+      this.width,
+      this.height,
+      this.elapsed,
+      this.config,
+      this.transparentMode,
+      st
+    );
+    this.creatures.renderRare(this.ctx, this.boids.rare, this.elapsed, this.config);
+    this.creatures.renderEntities(
+      this.ctx,
+      this.boids.entities,
+      this.elapsed,
+      this.config,
+      st
+    );
+    this.particles.render(this.ctx, this.elapsed, this.config, this.lure, st);
+    this.bg.renderPostEffects(this.ctx, this.width, this.height, this.config, this.transparentMode);
   }
 
   updateConfig(nextConfig: AquariumConfig): void {
@@ -175,6 +265,59 @@ export class AquariumEngine {
 
   setHardwareLoad(cpuPercent: number): void {
     this.hardwareLoad = Math.max(0, Math.min(100, cpuPercent));
+  }
+
+  setTransparentMode(on: boolean): void {
+    this.transparentMode = on;
+  }
+
+  setFloatingDragEnabled(enabled: boolean): void {
+    this.floatingDragEnabled = enabled;
+  }
+
+  handleNativeCursor(x: number, y: number, clickCode: number): void {
+    if (x < 0 || y < 0) {
+      this.mouse.active = false;
+      return;
+    }
+    this.mouse.x = x;
+    this.mouse.y = y;
+    this.mouse.active = true;
+
+    const now = performance.now();
+    if (this.config.mouseRipple && now - this.lastRippleTs > 130) {
+      this.lastRippleTs = now;
+      this.particles.addRipple(x, y, 22);
+    }
+
+    if (clickCode === 1) {
+      if (this.config.clickToFeed) {
+        this.particles.addFoodBurst(x, y);
+        this.feedCount++;
+      } else if (this.config.mouseRipple) {
+        this.particles.addRipple(x, y, 36);
+      }
+    } else if (clickCode === 2) {
+      this.boids.startleAt(x, y, this.particles);
+    }
+  }
+
+  setHostPaused(paused: boolean): void {
+    this.hostPaused = paused;
+    if (!paused) {
+      this.lastTs = performance.now();
+    }
+  }
+
+  setAudioLevel(level0to1000: number): void {
+    const v = Math.max(0, Math.min(1, level0to1000 / 1000));
+    for (let i = 0; i < 16; i++) this.rawBands[i] = v;
+  }
+
+  setAudioFft(bands0to255: number[]): void {
+    for (let i = 0; i < 16; i++) {
+      this.rawBands[i] = Math.max(0, Math.min(1, (bands0to255[i] ?? 0) / 255));
+    }
   }
 
   getStats(): { fps: number; creatures: number; feeds: number } {
@@ -229,7 +372,9 @@ export class AquariumEngine {
       octx.fillStyle =
         this.config.theme === 'cyber-neon'
           ? 'rgba(168, 248, 255, 0.94)'
-          : 'rgba(242, 250, 255, 0.92)';
+          : this.config.theme === 'ink-koi'
+            ? 'rgba(24, 32, 36, 0.9)'
+            : 'rgba(242, 250, 255, 0.92)';
       octx.fillText(hudText.timeText, cx, cy);
 
       if (hudText.subText && this.config.subtitleMode !== 'none') {
@@ -278,7 +423,7 @@ export class AquariumEngine {
     this.fpsWindowStart = this.lastTs;
     const tick = (ts: number) => {
       this.rafId = requestAnimationFrame(tick);
-      if (this.paused) return;
+      if (this.paused || this.hostPaused) return;
 
       this.frameCounter++;
       if (ts - this.fpsWindowStart >= 500) {
@@ -291,6 +436,109 @@ export class AquariumEngine {
       this.lastTs = ts;
       this.elapsed += dt;
 
+      // 16-band FFT AGC + Tempo Beat PLL + WMP Ocean Mist fluid smoother
+      let maxRaw = 0;
+      if (this.config.audioReactive) {
+        for (let i = 0; i < 16; i++) {
+          if (this.rawBands[i] > maxRaw) maxRaw = this.rawBands[i];
+        }
+      }
+      if (maxRaw > this.agcEnv) {
+        this.agcEnv += (maxRaw - this.agcEnv) * Math.min(1, dt * 8);
+      } else {
+        this.agcEnv = Math.max(0.14, this.agcEnv * (1 - dt * 0.22));
+      }
+
+      const st = this.audioState;
+      let energySum = 0;
+      let rawBassSum = 0;
+      for (let i = 0; i < 16; i++) {
+        const target = this.config.audioReactive && maxRaw > 0.015
+          ? Math.min(1, this.rawBands[i] / this.agcEnv)
+          : 0;
+        const rate = target > st.bands[i] ? 10 : 3.5;
+        st.bands[i] += (target - st.bands[i]) * Math.min(1, dt * rate);
+        if (st.bands[i] < 0.004) st.bands[i] = 0;
+        if (st.bands[i] >= st.peaks[i]) {
+          st.peaks[i] = st.bands[i];
+        } else {
+          st.peaks[i] = Math.max(0, st.peaks[i] - dt * 0.42);
+        }
+        energySum += st.bands[i];
+        if (i < 3) rawBassSum += target;
+      }
+
+      const rawBass = rawBassSum / 3;
+      st.bass = (st.bands[0] + st.bands[1] + st.bands[2]) / 3;
+      st.mid =
+        (st.bands[3] + st.bands[4] + st.bands[5] + st.bands[6] + st.bands[7] + st.bands[8] + st.bands[9]) /
+        7;
+      st.treble =
+        (st.bands[10] + st.bands[11] + st.bands[12] + st.bands[13] + st.bands[14] + st.bands[15]) / 6;
+      st.overall = energySum / 16;
+      st.energy += (st.overall - st.energy) * Math.min(1, dt * 1.4);
+
+      const isPlaying = this.config.audioReactive && st.overall > 0.015;
+      if (isPlaying) {
+        st.coherence = Math.min(1, st.coherence + dt * 0.58);
+      } else {
+        st.coherence = Math.max(0, st.coherence - dt * 0.38);
+      }
+      st.active = this.config.audioReactive && st.coherence > 0.01;
+
+      this.kickCooldown = Math.max(0, this.kickCooldown - dt);
+      if (
+        this.config.audioReactive &&
+        rawBass > 0.24 &&
+        rawBass - this.slowBass > 0.14 &&
+        this.kickCooldown <= 0
+      ) {
+        this.kickCooldown = 0.28;
+        st.kick = Math.min(1, (rawBass - this.slowBass) * 2.0 + 0.35);
+        const ioi = this.elapsed - this.lastBeatTs;
+        this.lastBeatTs = this.elapsed;
+        if (ioi >= 0.34 && ioi <= 0.95) {
+          st.beatPeriod += (ioi - st.beatPeriod) * 0.18;
+        } else if (ioi > 0.95 && ioi <= 1.85) {
+          st.beatPeriod += (ioi * 0.5 - st.beatPeriod) * 0.12;
+        }
+        st.beatPeriod = Math.max(0.34, Math.min(0.95, st.beatPeriod));
+        const phaseErr = Math.atan2(-Math.sin(st.beatPhase), Math.cos(st.beatPhase));
+        this.beatPhaseNudge = Math.max(-1.2, Math.min(1.2, this.beatPhaseNudge + phaseErr * 0.28));
+      } else {
+        st.kick = Math.max(0, st.kick - dt * 2.5);
+      }
+      this.slowBass += (rawBass - this.slowBass) * Math.min(1, dt * 3.2);
+
+      // Strictly monotonic beat phase integration (zero phase-jump jitter)
+      const omega = (Math.PI * 2) / st.beatPeriod;
+      const nudgeStep = this.beatPhaseNudge * Math.min(1, dt * 3.5);
+      this.beatPhaseNudge -= nudgeStep;
+      const dPhase = Math.max(
+        omega * dt * 0.55,
+        omega * dt + Math.max(-0.35 * omega * dt, Math.min(0.45 * omega * dt, nudgeStep))
+      );
+      const prevBeatIndex = Math.floor(st.beatPhase / (Math.PI * 2));
+      st.beatPhase += dPhase;
+      const curBeatIndex = Math.floor(st.beatPhase / (Math.PI * 2));
+      if (curBeatIndex > prevBeatIndex && st.coherence > 0.35) {
+        this.particles.spawnRhythmBubbles(this.width, this.height, ++this.beatCounter);
+      }
+      st.beatWave = 0.5 + 0.5 * Math.cos(st.beatPhase);
+      st.barPhase = st.beatPhase * 0.25;
+
+      // WMP Ocean Mist spatially + temporally smoothed melody wave
+      for (let i = 0; i < 16; i++) {
+        const bPrev = st.bands[Math.max(0, i - 1)];
+        const bCurr = st.bands[i];
+        const bNext = st.bands[Math.min(15, i + 1)];
+        const avg = 0.25 * bPrev + 0.5 * bCurr + 0.25 * bNext;
+        st.melodyWave[i] += (avg - st.melodyWave[i]) * Math.min(1, dt * 4.2);
+      }
+
+      const cssPulse = st.active ? st.coherence * st.beatWave * (0.3 + st.energy * 0.55) : 0;
+      document.documentElement.style.setProperty('--audio-pulse', cssPulse.toFixed(3));
+
       // Smooth lure intensity ramp
       if (this.lure.active) {
         this.lure.intensity = Math.min(1, this.lure.intensity + dt * 5);
@@ -302,7 +550,8 @@ export class AquariumEngine {
         dt,
         this.elapsed,
         this.config,
-        this.config.hardwareLink ? this.hardwareLoad : 0
+        this.config.hardwareLink ? this.hardwareLoad : 0,
+        st
       );
       this.boids.update(
         dt,
@@ -310,15 +559,11 @@ export class AquariumEngine {
         this.config,
         this.particles,
         this.mouse,
-        this.lure
+        this.lure,
+        st
       );
-
-      this.ctx.imageSmoothingEnabled = this.config.theme !== 'pixel';
-      this.bg.renderBackground(this.ctx, this.width, this.height, this.elapsed, this.config);
-      this.creatures.renderRare(this.ctx, this.boids.rare, this.elapsed, this.config);
-      this.creatures.renderEntities(this.ctx, this.boids.entities, this.elapsed, this.config);
-      this.particles.render(this.ctx, this.elapsed, this.config, this.lure);
-      this.bg.renderPostEffects(this.ctx, this.width, this.height, this.config);
+      this.bg.update(dt, this.config, st);
+      this.renderFrame();
     };
     this.rafId = requestAnimationFrame(tick);
   }

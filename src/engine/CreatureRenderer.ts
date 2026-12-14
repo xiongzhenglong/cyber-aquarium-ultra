@@ -1,4 +1,4 @@
-import type { AquariumConfig } from '../types';
+import type { AquariumConfig, AudioSpectrumState } from '../types';
 import { hexToRgb, scaleHex } from '../config/themes';
 import type { FishEntity, RareEntity } from './BoidsSystem';
 
@@ -186,25 +186,30 @@ export class CreatureRenderer {
     ctx: CanvasRenderingContext2D,
     entities: FishEntity[],
     time: number,
-    config: AquariumConfig
+    config: AquariumConfig,
+    audio?: AudioSpectrumState
   ): void {
+    const c = audio?.active ? audio.coherence : 0;
+    const audioGlow = audio?.active ? c * audio.beatWave * 0.18 : 0;
     for (const e of entities) {
       const depthAlpha = e.kind === 'custom' ? 1 : 0.56 + e.depth * 0.44;
       ctx.save();
       ctx.globalAlpha = depthAlpha;
 
       if (config.fishTrail && e.trail.length > 1 && e.kind !== 'crab' && e.kind !== 'jellyfish') {
-        this.renderTrail(ctx, e, config, depthAlpha);
+        this.renderTrail(ctx, e, config, depthAlpha, c);
       }
 
       if (e.kind === 'custom') {
-        this.renderCustomFish(ctx, e, time, config);
+        this.renderCustomFish(ctx, e, time, config, audioGlow);
+      } else if (config.theme === 'ink-koi') {
+        this.renderInkEntity(ctx, e, time, config, audio);
       } else if (config.theme === 'pixel') {
-        this.renderPixelEntity(ctx, e, time, config);
+        this.renderPixelEntity(ctx, e, time, config, audio);
       } else if (config.theme === 'cyber-neon') {
-        this.renderCyberEntity(ctx, e, time, config);
+        this.renderCyberEntity(ctx, e, time, config, audio);
       } else {
-        this.renderDeepSeaEntity(ctx, e, time, config);
+        this.renderDeepSeaEntity(ctx, e, time, config, audioGlow, audio);
       }
       ctx.restore();
     }
@@ -214,7 +219,8 @@ export class CreatureRenderer {
     ctx: CanvasRenderingContext2D,
     e: FishEntity,
     config: AquariumConfig,
-    depthAlpha: number
+    depthAlpha: number,
+    coherence = 0
   ): void {
     const { r, g, b } = hexToRgb(e.primaryColor);
     for (let i = 1; i < e.trail.length; i++) {
@@ -222,8 +228,8 @@ export class CreatureRenderer {
       const alpha =
         depthAlpha *
         (1 - i / e.trail.length) *
-        0.16 *
-        Math.min(1.2, config.glowIntensity + e.eatGlow * 0.6);
+        (0.16 + coherence * 0.08) *
+        Math.min(1.3, config.glowIntensity + e.eatGlow * 0.6);
       ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
       const rad = Math.max(1.2, e.size * e.depth * 0.11 * (1 - i / e.trail.length));
       if (config.theme === 'pixel') {
@@ -241,15 +247,17 @@ export class CreatureRenderer {
     ctx: CanvasRenderingContext2D,
     e: FishEntity,
     time: number,
-    config: AquariumConfig
+    config: AquariumConfig,
+    audioPulse = 0,
+    audio?: AudioSpectrumState
   ): void {
     const s = e.size * config.fishSize * e.depth;
     const { r, g, b } = hexToRgb(e.primaryColor);
     const { r: r2, g: g2, b: b2 } = hexToRgb(e.secondaryColor);
-    const boostGlow = config.glowIntensity + e.eatGlow * 0.7;
+    const boostGlow = config.glowIntensity + e.eatGlow * 0.7 + audioPulse * 0.55;
 
     if (e.kind === 'jellyfish') {
-      const pulse = Math.sin(time * 2.3 + e.phase);
+      const pulse = Math.sin(e.swimPhase);
       const bellW = s * (0.9 + pulse * 0.12);
       const bellH = s * (0.68 - pulse * 0.09);
 
@@ -302,7 +310,7 @@ export class CreatureRenderer {
     }
 
     if (e.kind === 'crab') {
-      this.renderSmoothCrab(ctx, e, time, s);
+      this.renderSmoothCrab(ctx, e, time, s, false, audio);
       return;
     }
 
@@ -472,16 +480,203 @@ export class CreatureRenderer {
     ctx.fill();
   }
 
+  private renderInkEntity(
+    ctx: CanvasRenderingContext2D,
+    e: FishEntity,
+    time: number,
+    config: AquariumConfig,
+    audio?: AudioSpectrumState
+  ): void {
+    const s = e.size * config.fishSize * e.depth;
+    const { r, g, b } = hexToRgb(e.primaryColor);
+    const { r: r2, g: g2, b: b2 } = hexToRgb(e.secondaryColor);
+
+    if (e.kind === 'jellyfish') {
+      const pulse = Math.sin(e.swimPhase);
+      const bellW = s * (0.85 + pulse * 0.1);
+      const bellH = s * (0.62 - pulse * 0.08);
+      if (e.tentacles) {
+        ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.38)`;
+        ctx.lineWidth = 1.2;
+        for (const strand of e.tentacles) {
+          ctx.beginPath();
+          ctx.moveTo(strand[0].x, strand[0].y);
+          for (let n = 1; n < strand.length; n++) ctx.lineTo(strand[n].x, strand[n].y);
+          ctx.stroke();
+        }
+      }
+      ctx.save();
+      ctx.translate(e.x, e.y);
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.28)`;
+      ctx.strokeStyle = `rgba(${r2}, ${g2}, ${b2}, 0.55)`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-bellW, bellH * 0.1);
+      ctx.bezierCurveTo(-bellW, -bellH, bellW, -bellH, bellW, bellH * 0.1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    if (e.kind === 'crab') {
+      this.renderSmoothCrab(ctx, e, time, s, false, audio);
+      return;
+    }
+
+    if (e.kind === 'tetra') {
+      const angle = Math.atan2(e.vy, e.vx);
+      const facingLeft = Math.abs(angle) > Math.PI / 2;
+      ctx.save();
+      ctx.translate(e.x, e.y);
+      ctx.rotate(angle);
+      if (facingLeft) ctx.scale(1, -1);
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.72)`;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, s * 0.72, s * 0.24, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(${r2}, ${g2}, ${b2}, 0.55)`;
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.55, 0);
+      ctx.lineTo(-s * 1.15, -s * 0.28);
+      ctx.lineTo(-s * 1.15, s * 0.28);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    if (e.spine && e.spine.length >= 4) {
+      this.renderSpineInkKoi(ctx, e, s, time, config);
+    }
+  }
+
+  private renderSpineInkKoi(
+    ctx: CanvasRenderingContext2D,
+    e: FishEntity,
+    s: number,
+    time: number,
+    config: AquariumConfig
+  ): void {
+    const spine = e.spine!;
+    const profile = e.kind === 'koi' ? KOI_WIDTH_PROFILE : TROPICAL_WIDTH_PROFILE;
+    const head = spine[0];
+    const tail = spine[spine.length - 1];
+    const prevTail = spine[spine.length - 2];
+    const tailAng = Math.atan2(tail.y - prevTail.y, tail.x - prevTail.x);
+    const { r, g, b } = hexToRgb(e.primaryColor);
+    const { r: r2, g: g2, b: b2 } = hexToRgb(e.secondaryColor);
+
+    const leftPts: Array<{ x: number; y: number }> = [];
+    const rightPts: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i < spine.length; i++) {
+      const node = spine[i];
+      const w = s * (profile[i] ?? 0.05);
+      const nx = -Math.sin(node.angle);
+      const ny = Math.cos(node.angle);
+      leftPts.push({ x: node.x + nx * w, y: node.y + ny * w });
+      rightPts.push({ x: node.x - nx * w, y: node.y - ny * w });
+    }
+
+    const snoutX = head.x + Math.cos(head.angle) * s * 0.18;
+    const snoutY = head.y + Math.sin(head.angle) * s * 0.18;
+
+    // Soft underwater drop shadow for top-down pond depth
+    ctx.fillStyle = 'rgba(18, 28, 30, 0.12)';
+    ctx.beginPath();
+    ctx.moveTo(snoutX + 9, snoutY + 11);
+    for (let i = 0; i < leftPts.length; i++) ctx.lineTo(leftPts[i].x + 9, leftPts[i].y + 11);
+    for (let i = rightPts.length - 1; i >= 0; i--) ctx.lineTo(rightPts[i].x + 9, rightPts[i].y + 11);
+    ctx.closePath();
+    ctx.fill();
+
+    // Flowing veil pectoral fins
+    const sh = spine[2];
+    const finFlutter = Math.sin(time * 4.5 * config.fishSpeed + e.phase) * 0.22;
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(sh.x, sh.y);
+      ctx.rotate(sh.angle + side * (1.02 + finFlutter));
+      ctx.fillStyle = 'rgba(248, 244, 236, 0.55)';
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.25)`;
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(s * 0.22, side * s * 0.15, s * 0.36, 0);
+      ctx.quadraticCurveTo(s * 0.16, -side * s * 0.07, 0, 0);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Translucent split tail fin
+    const tailBackX = tail.x + Math.cos(tailAng) * s * 0.45;
+    const tailBackY = tail.y + Math.sin(tailAng) * s * 0.45;
+    const tPerpX = -Math.sin(tailAng) * s * 0.3;
+    const tPerpY = Math.cos(tailAng) * s * 0.3;
+    ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.45)`;
+    ctx.beginPath();
+    ctx.moveTo(tail.x, tail.y);
+    ctx.quadraticCurveTo(
+      tail.x + Math.cos(tailAng) * s * 0.22 + tPerpX * 0.9,
+      tail.y + Math.sin(tailAng) * s * 0.22 + tPerpY * 0.9,
+      tailBackX + tPerpX,
+      tailBackY + tPerpY
+    );
+    ctx.quadraticCurveTo(
+      tail.x + Math.cos(tailAng) * s * 0.22,
+      tail.y + Math.sin(tailAng) * s * 0.22,
+      tailBackX - tPerpX,
+      tailBackY - tPerpY
+    );
+    ctx.quadraticCurveTo(
+      tail.x + Math.cos(tailAng) * s * 0.22 - tPerpX * 0.9,
+      tail.y + Math.sin(tailAng) * s * 0.22 - tPerpY * 0.9,
+      tail.x,
+      tail.y
+    );
+    ctx.fill();
+
+    // Pearl-white koi body + ink outline
+    ctx.fillStyle = '#faf6ee';
+    ctx.strokeStyle = 'rgba(30, 38, 42, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(snoutX, snoutY);
+    for (let i = 0; i < leftPts.length; i++) ctx.lineTo(leftPts[i].x, leftPts[i].y);
+    for (let i = rightPts.length - 1; i >= 0; i--) ctx.lineTo(rightPts[i].x, rightPts[i].y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Kohaku / Sanke vermilion-red & charcoal-ink dorsal spots
+    ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.88)`;
+    ctx.beginPath();
+    ctx.arc(head.x, head.y, Math.max(2, s * 0.14), 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(spine[3].x, spine[3].y, Math.max(2.2, s * 0.19), 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = `rgba(${r2}, ${g2}, ${b2}, 0.82)`;
+    ctx.beginPath();
+    ctx.arc(spine[6].x, spine[6].y, Math.max(1.6, s * 0.11), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   private renderCyberEntity(
     ctx: CanvasRenderingContext2D,
     e: FishEntity,
     time: number,
-    config: AquariumConfig
+    config: AquariumConfig,
+    audio?: AudioSpectrumState
   ): void {
     const s = e.size * config.fishSize * e.depth;
 
     if (e.kind === 'jellyfish') {
-      const pulse = Math.sin(time * 2.5 + e.phase);
+      const pulse = Math.sin(e.swimPhase);
       const bellW = s * (0.9 + pulse * 0.1);
       const bellH = s * (0.65 - pulse * 0.08);
 
@@ -518,7 +713,7 @@ export class CreatureRenderer {
     }
 
     if (e.kind === 'crab') {
-      this.renderSmoothCrab(ctx, e, time, s, true);
+      this.renderSmoothCrab(ctx, e, time, s, true, audio);
       return;
     }
 
@@ -631,7 +826,8 @@ export class CreatureRenderer {
     ctx: CanvasRenderingContext2D,
     e: FishEntity,
     time: number,
-    config: AquariumConfig
+    config: AquariumConfig,
+    _audio?: AudioSpectrumState
   ): void {
     const scale = Math.max(2, Math.round((e.size / 14) * config.fishSize * (0.75 + e.depth * 0.25)));
     const frame2 = Math.floor(time * 5 * config.fishSpeed + e.phase) % 2 === 1;
@@ -685,9 +881,17 @@ export class CreatureRenderer {
     e: FishEntity,
     time: number,
     s: number,
-    cyber = false
+    cyber = false,
+    audio?: AudioSpectrumState
   ): void {
-    const snap = Math.sin(time * 4 + e.phase) > 0.85 ? -4 : 0;
+    const snap =
+      audio?.active && audio.coherence > 0.4
+        ? audio.beatWave > 0.92
+          ? -3.5
+          : 0
+        : Math.sin(time * 4 + e.phase) > 0.85
+          ? -4
+          : 0;
     ctx.save();
     ctx.translate(e.x, e.y);
 
@@ -731,7 +935,8 @@ export class CreatureRenderer {
     ctx: CanvasRenderingContext2D,
     e: FishEntity,
     time: number,
-    config: AquariumConfig
+    config: AquariumConfig,
+    audioPulse = 0
   ): void {
     if (!e.customDataUrl) return;
     const img = this.getCustomImage(e.customDataUrl);
@@ -745,10 +950,10 @@ export class CreatureRenderer {
     ctx.save();
     ctx.translate(e.x, e.y);
 
-    if (config.glowIntensity > 0.2) {
+    if (config.glowIntensity > 0.2 || audioPulse > 0.05) {
       const { r, g, b } = hexToRgb(e.primaryColor);
       const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, targetW * 0.65);
-      aura.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${0.22 * config.glowIntensity})`);
+      aura.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${0.22 * (config.glowIntensity + audioPulse * 0.5)})`);
       aura.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = aura;
       ctx.beginPath();

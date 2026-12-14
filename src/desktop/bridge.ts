@@ -5,12 +5,13 @@ export interface SystemStats {
   memTotalGb: number;
 }
 
-export type WindowMode = 'normal' | 'fullscreen' | 'floating';
+export type WindowMode = 'normal' | 'fullscreen' | 'floating' | 'taskbar' | 'wallpaper';
 
 export interface DesktopWindowState {
   mode: WindowMode;
   alwaysOnTop: boolean;
   clickThrough: boolean;
+  audioReactive?: boolean;
 }
 
 interface TauriGlobal {
@@ -73,4 +74,13 @@ export function startWindowDrag(): Promise<void | null> {
 
 export function getDesktopState(): Promise<DesktopWindowState | null> {
   return safeInvoke<DesktopWindowState>('get_desktop_state');
+}
+
+export async function setAudioReactive(enabled: boolean): Promise<boolean> {
+  const res = await safeInvoke<boolean>('set_audio_reactive', { enabled });
+  return Boolean(res);
+}
+
+export function toggleWindowVisible(): Promise<void | null> {
+  return safeInvoke<void>('toggle_visible');
 }

@@ -36,6 +36,49 @@ body.pure-mode #control-drawer {
   pointer-events: none !important;
 }
 
+html.taskbar-mode,
+body.taskbar-mode,
+body.taskbar-mode #app {
+  background: transparent !important;
+}
+
+body.taskbar-mode #hud-overlay,
+body.taskbar-mode #quick-bar,
+body.taskbar-mode #crt-overlay {
+  display: none !important;
+}
+
+/* Ink Koi theme (light paper contrast) */
+.hud-clock.theme-ink-koi {
+  border-left: 3px solid #b83227;
+  padding-left: 14px;
+}
+
+.hud-clock.theme-ink-koi .hud-time {
+  color: rgba(24, 32, 36, 0.88);
+  text-shadow: 0 2px 12px rgba(255, 255, 255, 0.55);
+  font-weight: 300;
+}
+
+.hud-clock.theme-ink-koi .hud-sub {
+  color: rgba(42, 54, 58, 0.78);
+}
+
+.hud-clock.theme-ink-koi .mini-btn {
+  border-color: rgba(184, 50, 39, 0.45);
+  background: rgba(250, 246, 238, 0.72);
+  color: #242a2e;
+}
+
+.hud-sign.style-ink {
+  font-family: "STKaiti", "KaiTi", "PingFang SC", serif;
+  border: 2px solid var(--sign-color, #b83227);
+  background: rgba(250, 246, 238, 0.78);
+  color: var(--sign-color, #b83227);
+  border-radius: 6px;
+  box-shadow: 0 4px 18px rgba(24, 32, 36, 0.14);
+}
+
 /* CRT scanline overlay */
 #crt-overlay {
   position: fixed;
@@ -156,9 +199,31 @@ body.drawer-open #quick-bar {
   top: 0;
   left: 0;
   right: 0;
-  height: 18px;
+  height: 26px;
   z-index: 25;
-  cursor: move;
+  cursor: grab;
+}
+
+#drag-strip:active {
+  cursor: grabbing;
+}
+
+#drag-strip::after {
+  content: '';
+  position: absolute;
+  top: 9px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 44px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(180, 230, 255, 0.28);
+  transition: background 0.2s ease, width 0.2s ease;
+}
+
+#drag-strip:hover::after {
+  width: 56px;
+  background: rgba(180, 230, 255, 0.72);
 }
 
 body.floating-mode #drag-strip {
@@ -170,6 +235,11 @@ body.floating-mode #drag-strip {
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
   margin-bottom: 8px;
+}
+
+.win-mode-grid .btn-ghost {
+  padding: 7px 6px;
+  font-size: 12px;
 }
 
 .hud-clock:hover .hud-pomo-actions {
@@ -237,6 +307,7 @@ body.floating-mode #drag-strip {
   letter-spacing: 3px;
   font-weight: 600;
   color: var(--sign-color, #4deeea);
+  filter: drop-shadow(0 0 calc(var(--audio-pulse, 0) * 10px) var(--sign-color, #4deeea));
   transition: all 0.25s ease;
 }
 
@@ -284,7 +355,7 @@ body.floating-mode #drag-strip {
   position: fixed;
   top: 18px;
   right: 20px;
-  z-index: 20;
+  z-index: 26;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -336,6 +407,34 @@ body.floating-mode #drag-strip {
   background: rgba(77, 238, 234, 0.22);
   color: #9bf6ff;
   font-weight: 500;
+}
+
+body.floating-mode #quick-bar {
+  top: 26px;
+  right: 8px;
+  left: 8px;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+body.floating-mode #quick-bar .quick-group {
+  padding: 2px;
+  border-radius: 9px;
+  gap: 2px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+body.floating-mode #quick-bar .quick-group::-webkit-scrollbar {
+  display: none;
+}
+
+body.floating-mode #quick-bar .q-pill,
+body.floating-mode #quick-bar .q-btn {
+  padding: 4px 6px;
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 /* Frosted glass control drawer */

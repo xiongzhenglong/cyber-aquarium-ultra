@@ -30,6 +30,7 @@ import {
   getAutostart,
   isDesktopApp,
   setAlwaysOnTop,
+  setAudioReactive,
   setAutostart,
   setClickThrough,
   setWindowMode,
@@ -96,6 +97,12 @@ export class ControlDrawer {
     this.alwaysOnTop = st.alwaysOnTop;
     this.clickThrough = st.clickThrough;
     document.body.classList.toggle('floating-mode', st.mode === 'floating');
+    document.documentElement.classList.toggle('taskbar-mode', st.mode === 'taskbar');
+    document.body.classList.toggle('taskbar-mode', st.mode === 'taskbar');
+    if (typeof st.audioReactive === 'boolean' && st.audioReactive !== this.config.audioReactive) {
+      this.config = { ...this.config, audioReactive: st.audioReactive };
+      this.cb.onChange(this.config);
+    }
     if (this.activeTab === 'widgets') {
       this.renderDrawer();
     }
@@ -129,7 +136,7 @@ export class ControlDrawer {
   }
 
   private renderQuickBar(): void {
-    const themes: ThemeId[] = ['deep-sea', 'pixel', 'cyber-neon'];
+    const themes: ThemeId[] = ['deep-sea', 'pixel', 'cyber-neon', 'ink-koi'];
     this.quickBarEl.innerHTML = `
       <div class="quick-group">
         ${themes
@@ -141,6 +148,11 @@ export class ControlDrawer {
       </div>
       <div class="quick-group">
         <button type="button" class="q-btn" data-q-action="draw" title="手绘/传图造鱼">🎨 造鱼</button>
+        ${
+          isDesktopApp()
+            ? '<button type="button" class="q-btn" data-q-action="taskbar" title="一键贴底任务栏透明鱼缸">📌 任务栏</button>'
+            : ''
+        }
         <button type="button" class="q-btn" data-q-action="snapshot" title="导出高清壁纸 PNG (P)">📷 壁纸</button>
         <button type="button" class="q-btn ${this.config.audioEnabled ? 'active' : ''}" data-q-action="audio" title="水声白噪音 (M)">${this.config.audioEnabled ? '🔊' : '🔇'}</button>
         <button type="button" class="q-btn" data-q-action="pure" title="纯净屏保模式 (H)">🌙 纯净</button>
@@ -160,7 +172,14 @@ export class ControlDrawer {
       btn.addEventListener('click', () => {
         const act = btn.dataset.qAction;
         if (act === 'draw') this.cb.onOpenDraw();
-        else if (act === 'snapshot') this.cb.onSnapshot();
+        else if (act === 'taskbar') {
+          this.setOpen(false);
+          this.winMode = 'taskbar';
+          document.documentElement.classList.add('taskbar-mode');
+          document.body.classList.add('taskbar-mode');
+          void setWindowMode('taskbar');
+          this.cb.onToast('已贴底任务栏（右键右下角托盘图标或按 Ctrl+Alt+H 切换）');
+        } else if (act === 'snapshot') this.cb.onSnapshot();
         else if (act === 'audio') {
           this.emit({ ...this.config, audioEnabled: !this.config.audioEnabled }, true);
         } else if (act === 'pure') this.cb.onEnterPureMode();
@@ -267,7 +286,7 @@ export class ControlDrawer {
     const c = this.config;
 
     if (this.activeTab === 'theme') {
-      const themes: ThemeId[] = ['deep-sea', 'pixel', 'cyber-neon'];
+      const themes: ThemeId[] = ['deep-sea', 'pixel', 'cyber-neon', 'ink-koi'];
       return `
         <div class="section-title">内置三大屏保风格</div>
         <div class="theme-cards">
@@ -396,6 +415,7 @@ export class ControlDrawer {
             <option value="minimal" ${c.signStyle === 'minimal' ? 'selected' : ''}>极简微光</option>
             <option value="neon" ${c.signStyle === 'neon' ? 'selected' : ''}>赛博霓虹管</option>
             <option value="pixel" ${c.signStyle === 'pixel' ? 'selected' : ''}>复古像素牌</option>
+            <option value="ink" ${c.signStyle === 'ink' ? 'selected' : ''}>水墨印章</option>
           </select>
         </div>
         <div class="ctrl-row inline-split">
@@ -477,7 +497,13 @@ export class ControlDrawer {
             <button type="button" class="btn-ghost ${this.winMode === 'normal' ? 'active' : ''}" data-win-mode="normal">正常窗口</button>
             <button type="button" class="btn-ghost ${this.winMode === 'fullscreen' ? 'active' : ''}" data-win-mode="fullscreen">全屏屏保</button>
             <button type="button" class="btn-ghost ${this.winMode === 'floating' ? 'active' : ''}" data-win-mode="floating">悬浮小窗</button>
+            <button type="button" class="btn-ghost ${this.winMode === 'taskbar' ? 'active' : ''}" data-win-mode="taskbar">任务栏鱼缸</button>
+            <button type="button" class="btn-ghost ${this.winMode === 'wallpaper' ? 'active' : ''}" data-win-mode="wallpaper">桌面壁纸</button>
           </div>
+          <label class="toggle-row">
+            <span>听歌轻律动（仅监听本机播放，不开麦）</span>
+            <input type="checkbox" id="chk-audio-reactive" ${c.audioReactive ? 'checked' : ''} />
+          </label>
           <label class="toggle-row">
             <span>窗口始终置顶</span>
             <input type="checkbox" id="chk-aot" ${this.alwaysOnTop ? 'checked' : ''} />
@@ -684,7 +710,17 @@ export class ControlDrawer {
         const mode = btn.dataset.winMode as WindowMode;
         this.winMode = mode;
         document.body.classList.toggle('floating-mode', mode === 'floating');
+        document.documentElement.classList.toggle('taskbar-mode', mode === 'taskbar');
+        document.body.classList.toggle('taskbar-mode', mode === 'taskbar');
         if (mode === 'floating') this.alwaysOnTop = true;
+        if (mode === 'taskbar' || mode === 'wallpaper') {
+          this.setOpen(false);
+          this.cb.onToast(
+            mode === 'taskbar'
+              ? '已贴底任务栏（鼠标穿透 · 右键托盘或 Ctrl+Alt+H 控制）'
+              : '已设为动态桌面壁纸（全屏时自动休眠 · 右键托盘可切回）'
+          );
+        }
         if (mode === 'normal') {
           this.alwaysOnTop = false;
           this.clickThrough = false;
@@ -692,6 +728,13 @@ export class ControlDrawer {
         await setWindowMode(mode);
         this.renderDrawer();
       });
+    });
+
+    const audioReactChk = this.drawerEl.querySelector('#chk-audio-reactive') as HTMLInputElement | null;
+    audioReactChk?.addEventListener('change', async () => {
+      const ok = await setAudioReactive(audioReactChk.checked);
+      this.emit({ ...this.config, audioReactive: ok });
+      this.cb.onToast(ok ? '已开启听歌轻律动（不请求麦克风）' : '已关闭听歌律动');
     });
 
     const aotChk = this.drawerEl.querySelector('#chk-aot') as HTMLInputElement | null;

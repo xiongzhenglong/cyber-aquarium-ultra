@@ -61,6 +61,24 @@ export const WATER_PALETTES: WaterPalette[] = [
     accent: '#00f0ff',
     secondary: '#ff2a85',
   },
+  {
+    id: 'ink-paper',
+    name: '宣纸水墨',
+    top: '#ebe6dc',
+    mid: '#dfd8cb',
+    bottom: '#cfc6b6',
+    accent: '#c93b2b',
+    secondary: '#2b3a3a',
+  },
+  {
+    id: 'ink-night',
+    name: '夜墨荷塘',
+    top: '#151c20',
+    mid: '#0f1519',
+    bottom: '#0a0f12',
+    accent: '#e0523c',
+    secondary: '#7aa899',
+  },
 ];
 
 export const THEME_METAS: Record<ThemeId, ThemeMeta> = {
@@ -160,6 +178,38 @@ export const THEME_METAS: Record<ThemeId, ThemeMeta> = {
       },
     },
   },
+  'ink-koi': {
+    id: 'ink-koi',
+    name: '水墨锦鲤',
+    subtitle: '新中式荷塘 · 宣纸禅意',
+    defaultSignText: '清风徐来',
+    visualPatch: {
+      theme: 'ink-koi',
+      waterPalette: 'ink-paper',
+      waveIntensity: 0.35,
+      caustics: false,
+      lightRays: false,
+      lightRayIntensity: 0.25,
+      bubbleDensity: 0.25,
+      planktonDensity: 0.35,
+      glowIntensity: 0.4,
+      vignette: 0.25,
+      crtScanlines: false,
+      terrain: 'sand',
+      kelpDensity: 0.4,
+      kelpSway: 0.7,
+      showCorals: false,
+      signStyle: 'ink',
+      signColor: '#b83227',
+      counts: {
+        koi: 4,
+        jellyfish: 1,
+        tetras: 10,
+        tropical: 2,
+        crab: 0,
+      },
+    },
+  },
 };
 
 export function createDefaultConfig(): AquariumConfig {
@@ -219,6 +269,7 @@ export function createDefaultConfig(): AquariumConfig {
     audioEnabled: false,
     audioScene: 'deep-bubbles',
     audioVolume: 0.35,
+    audioReactive: false,
     hardwareLink: true,
   };
 }
@@ -300,10 +351,11 @@ const RANDOM_SIGN_PHRASES = [
   'DO NOT DISTURB',
   '电子避难所',
   'DEEP FOCUS',
+  '清风徐来',
 ];
 
 export function generateRandomConfig(current: AquariumConfig): AquariumConfig {
-  const themes: ThemeId[] = ['deep-sea', 'pixel', 'cyber-neon'];
+  const themes: ThemeId[] = ['deep-sea', 'pixel', 'cyber-neon', 'ink-koi'];
   const theme = themes[Math.floor(Math.random() * themes.length)];
   const base = applyThemePreset(current, theme);
   const palette =

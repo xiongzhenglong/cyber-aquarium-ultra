@@ -1,4 +1,4 @@
-import type { AquariumConfig } from '../types';
+import type { AquariumConfig, AudioSpectrumState } from '../types';
 import { resolveWaterPalette } from '../config/themes';
 
 export interface Bubble {
@@ -18,6 +18,7 @@ export interface Plankton {
   vx: number;
   vy: number;
   phase: number;
+  curPhase: number;
   useAccent: boolean;
 }
 
@@ -93,13 +94,15 @@ export class ParticleSystem {
 
     while (this.plankton.length < targetPlankton) {
       const useAccent = Math.random() > 0.35;
+      const phase = Math.random() * Math.PI * 2;
       this.plankton.push({
         x: Math.random() * this.width,
         y: Math.random() * this.height,
         r: 0.8 + Math.random() * 2.0,
         vx: (Math.random() - 0.5) * 10,
         vy: -4 + Math.random() * 8,
-        phase: Math.random() * Math.PI * 2,
+        phase,
+        curPhase: phase,
         useAccent,
       });
     }
@@ -178,14 +181,27 @@ export class ParticleSystem {
     });
   }
 
-  update(dt: number, time: number, config: AquariumConfig, hardwareLoad = 0): void {
+  spawnRhythmBubbles(width: number, height: number, beatIndex: number): void {
+    const slot = ((beatIndex % 5) + 5) % 5;
+    const x = width * (0.18 + slot * 0.16) + (Math.random() - 0.5) * 18;
+    const count = 1 + (beatIndex % 2);
+    for (let i = 0; i < count; i++) {
+      this.spawnBubbleAt(x + (i - 0.5) * 8, height - 10, 1.6 + Math.random() * 1.8);
+    }
+  }
+
+  update(dt: number, time: number, config: AquariumConfig, hardwareLoad = 0, audio?: AudioSpectrumState): void {
     this.syncCounts(config);
     const waveSpeed = 0.5 + config.waveIntensity * 0.8;
     const hwBoost = 1 + Math.min(1, Math.max(0, hardwareLoad) / 100) * 0.85;
+    const c = audio?.active ? audio.coherence : 0;
+    const beatOmega = audio ? (Math.PI * 2) / Math.max(0.34, audio.beatPeriod) : 1.9;
+    const beatHalf = audio ? audio.beatPhase * 0.5 : 0;
 
     for (const b of this.bubbles) {
+      b.wobblePhase += (2.1 * (1 - c) + beatOmega * 0.5 * c + c * 2.0 * Math.sin(beatHalf - b.wobblePhase)) * dt;
       b.y -= b.vy * dt * (0.7 + config.waveIntensity * 0.5) * hwBoost;
-      b.x += Math.sin(time * 2.2 + b.wobblePhase) * b.wobbleAmp * waveSpeed * 18 * dt;
+      b.x += Math.sin(b.wobblePhase) * b.wobbleAmp * waveSpeed * 18 * dt;
       if (b.y < -12) {
         b.y = this.height - 18 + Math.random() * 12;
         b.x = Math.random() * this.width;
@@ -195,6 +211,8 @@ export class ParticleSystem {
     }
 
     for (const p of this.plankton) {
+      const target = beatHalf - (p.x / Math.max(1, this.width)) * Math.PI * 1.4;
+      p.curPhase += (1.9 * (1 - c) + beatOmega * 0.5 * c + c * 2.4 * Math.sin(target - p.curPhase)) * dt;
       p.x += (p.vx + Math.sin(time * 0.7 + p.phase) * 6 * config.waveIntensity) * dt;
       p.y += (p.vy + Math.cos(time * 0.5 + p.phase) * 4) * dt;
       if (p.x < 0) p.x += this.width;
@@ -244,7 +262,8 @@ export class ParticleSystem {
     ctx: CanvasRenderingContext2D,
     time: number,
     config: AquariumConfig,
-    lure?: LureState
+    lure?: LureState,
+    audio?: AudioSpectrumState
   ): void {
     const palette = resolveWaterPalette(
       config.waterPalette,
@@ -252,18 +271,22 @@ export class ParticleSystem {
     );
     const isPixel = config.theme === 'pixel';
     const isCyber = config.theme === 'cyber-neon';
+    const isInk = config.theme === 'ink-koi';
+    const c = audio?.active ? audio.coherence : 0;
 
-    // 1. Plankton glow particles
+    // 1. Plankton glow particles (silky sweeping stardust wave, zero flickering)
     for (const p of this.plankton) {
-      const twinkle = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(time * 2.1 + p.phase));
-      ctx.globalAlpha = twinkle * Math.min(1, 0.4 + config.glowIntensity * 0.5);
+      const wave = 0.5 + 0.5 * Math.sin(p.curPhase);
+      const twinkle = 0.25 + 0.55 * wave;
+      ctx.globalAlpha = twinkle * Math.min(1, 0.4 + config.glowIntensity * 0.5 + c * 0.22 * wave);
       ctx.fillStyle = p.useAccent ? palette.accent : palette.secondary;
+      const rad = p.r * (1 + c * 0.2 * wave);
       if (isPixel) {
-        const s = Math.max(2, Math.round(p.r * 2));
+        const s = Math.max(2, Math.round(rad * 2));
         ctx.fillRect(Math.round(p.x), Math.round(p.y), s, s);
       } else {
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -287,6 +310,12 @@ export class ParticleSystem {
         ctx.beginPath();
         ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
         ctx.stroke();
+      } else if (isInk) {
+        ctx.strokeStyle = 'rgba(42, 54, 58, 0.32)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.stroke();
       } else {
         ctx.strokeStyle = 'rgba(200, 240, 255, 0.75)';
         ctx.lineWidth = 1;
@@ -305,7 +334,11 @@ export class ParticleSystem {
     for (const rp of this.ripples) {
       ctx.save();
       ctx.globalAlpha = rp.alpha;
-      ctx.strokeStyle = rp.shock ? '#ffffff' : palette.accent;
+      ctx.strokeStyle = isInk
+        ? 'rgba(34, 46, 52, 0.55)'
+        : rp.shock
+          ? '#ffffff'
+          : palette.accent;
       ctx.lineWidth = rp.shock ? 2.2 : isPixel ? 2 : 1.2;
       if (isPixel) {
         const s = Math.round(rp.r * 2);
